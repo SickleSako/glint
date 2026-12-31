@@ -172,8 +172,16 @@ impl App {
             Effect::Copy(r) => {
                 let d = self.crop(r)?;
                 self.hide();
-                clipboard::image(self.host.0, &d)?;
-                notice("Copied to clipboard")
+                if self.cfg.auto_save {
+                    let path = os::filename(&self.cfg.save_directory, "png")?;
+                    let png = clipboard::png_bytes(&d)?;
+                    clipboard::encoded_image(self.host.0, &d, &png)?;
+                    os::write_png(&png, &path)?;
+                    notice("Copied & saved")
+                } else {
+                    clipboard::image(self.host.0, &d)?;
+                    notice("Copied to clipboard")
+                }
             }
             Effect::Save(r) => {
                 let d = self.crop(r)?;

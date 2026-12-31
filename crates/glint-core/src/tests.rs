@@ -232,10 +232,14 @@ fn history_forks() {
 fn configuration_defaults_and_roundtrip() {
     let c = Config::default();
     assert!(
-        c.win_shift_s_override && c.auto_copy && !c.launch_at_startup && c.recording_audio_loopback
+        c.win_shift_s_override
+            && c.auto_copy
+            && c.auto_save
+            && !c.launch_at_startup
+            && c.recording_audio_loopback
     );
     assert_eq!(c.recording_fps, 60);
-    assert!(c.save_directory.ends_with("Pictures/Glint"));
+    assert!(c.save_directory.ends_with("Pictures/Screenshots"));
     let text = toml::to_string_pretty(&c).unwrap();
     assert_eq!(toml::from_str::<Config>(&text).unwrap(), c);
     assert_eq!(

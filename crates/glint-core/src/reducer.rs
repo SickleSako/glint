@@ -36,6 +36,7 @@ fn motion(s: &mut AppState, p: Point) {
 }
 fn adjust(s: &mut AppState) {
     s.phase = Adjusting;
+    s.slide = Spring::at(0.35);
     s.slide.target = 1.;
     s.highlight.target = 1.;
     s.animating = true;
@@ -167,6 +168,7 @@ pub fn reduce(s: &mut AppState, event: InputEvent) -> Vec<Effect> {
                 zoom: 10,
                 loupe: Spring2D::at(cursor),
                 indicator: Spring::at(mode as u8 as f32),
+                scrim: Spring::at(0.35),
                 ..Default::default()
             };
             s.scrim.target = 1.;
@@ -176,13 +178,13 @@ pub fn reduce(s: &mut AppState, event: InputEvent) -> Vec<Effect> {
         _ if s.phase == Hidden => {}
         Tick(dt) => {
             let dt = dt.max(0.);
-            s.animating = s.scrim.tick(dt, 32.)
-                | s.slide.tick(dt, 36.)
-                | s.indicator.tick(dt, 32.)
-                | s.snap_a.tick(dt, 39.)
-                | s.snap_b.tick(dt, 39.)
-                | s.loupe.tick(dt, 65.)
-                | s.highlight.tick(dt, 42.);
+            s.animating = s.scrim.tick(dt, 85.)
+                | s.slide.tick(dt, 85.)
+                | s.indicator.tick(dt, 65.)
+                | s.snap_a.tick(dt, 65.)
+                | s.snap_b.tick(dt, 65.)
+                | s.loupe.tick(dt, 95.)
+                | s.highlight.tick(dt, 75.);
             if s.phase == Recording && !s.paused {
                 s.elapsed += dt
             }

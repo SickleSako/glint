@@ -11,6 +11,7 @@ pub struct Config {
     pub win_shift_s_override: bool,
     pub print_screen: bool,
     pub auto_copy: bool,
+    pub auto_save: bool,
     pub launch_at_startup: bool,
     pub default_color_format: ColorFormat,
     pub capture_cursor: bool,
@@ -24,10 +25,11 @@ impl Default for Config {
         Self {
             save_directory: PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default())
                 .join("Pictures")
-                .join("Glint"),
+                .join("Screenshots"),
             win_shift_s_override: true,
             print_screen: false,
             auto_copy: true,
+            auto_save: true,
             launch_at_startup: false,
             default_color_format: ColorFormat::Hex,
             capture_cursor: false,
