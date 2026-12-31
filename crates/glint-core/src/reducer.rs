@@ -278,6 +278,20 @@ pub fn reduce(s: &mut AppState, event: InputEvent) -> Vec<Effect> {
                 s.selection = Some(r.shift(x, y).fit(s.bounds))
             }
         }
+        CancelDrag => {
+            s.draft = None;
+            if s.drag.take().is_some() {
+                if s.selection.is_none_or(|r| r.w < 1 || r.h < 1) {
+                    s.selection = None;
+                    s.phase = HoverSnap;
+                } else {
+                    adjust(s);
+                    if s.tool.is_some() {
+                        s.phase = Annotating;
+                    }
+                }
+            }
+        }
     }
     vec![]
 }

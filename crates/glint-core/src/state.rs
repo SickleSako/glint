@@ -67,6 +67,7 @@ pub enum InputEvent {
     Invoke(Action),
     Sensitive(Vec<Rect>),
     Nudge(i32, i32),
+    CancelDrag,
 }
 #[derive(Debug, PartialEq)]
 pub enum Effect {

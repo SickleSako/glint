@@ -4,7 +4,10 @@ use windows::{
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
-        System::LibraryLoader::GetModuleHandleW,
+        System::{
+            LibraryLoader::GetModuleHandleW,
+            Threading::{AttachThreadInput, GetCurrentThreadId},
+        },
         UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
     core::{PCWSTR, w},
@@ -12,6 +15,10 @@ use windows::{
 pub const CANCEL: u32 = WM_APP + 8;
 pub const OCR_READY: u32 = WM_APP + 9;
 pub const RECORD_DONE: u32 = WM_APP + 10;
+pub const TRAY_LEFT: u32 = WM_APP + 11;
+pub const TRAY_RIGHT: u32 = WM_APP + 12;
+pub const OVERLAY_LOST_FOCUS: u32 = WM_APP + 13;
+pub const CAPTURE_LOST: u32 = WM_APP + 15;
 pub const CLOCK: usize = 7;
 pub fn notify(handle: isize, msg: u32) {
     // SAFETY: PostMessage passes no pointers and Windows rejects stale handles.
@@ -87,6 +94,10 @@ pub fn taskbar_message() -> u32 {
 unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     // SAFETY: Synchronous callbacks never borrow application state. Defer changes to the outer pump.
     unsafe {
+        let is_interactive_overlay = || {
+            let ex = WINDOW_EX_STYLE(GetWindowLongPtrW(h, GWL_EXSTYLE) as u32);
+            ex.contains(WS_EX_TOPMOST) && !ex.contains(WS_EX_NOACTIVATE)
+        };
         match msg {
             WM_CLOSE => {
                 notify(h.0 as isize, CANCEL);
@@ -98,6 +109,24 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 }
                 LRESULT(0)
             }
+            WM_ACTIVATE => {
+                if (w.0 & 0xffff) == WA_INACTIVE as usize && is_interactive_overlay() {
+                    notify(h.0 as isize, OVERLAY_LOST_FOCUS);
+                }
+                DefWindowProcW(h, msg, w, l)
+            }
+            WM_CANCELMODE => {
+                if is_interactive_overlay() {
+                    notify(h.0 as isize, CANCEL);
+                }
+                LRESULT(0)
+            }
+            WM_CAPTURECHANGED => {
+                if is_interactive_overlay() {
+                    notify(h.0 as isize, CAPTURE_LOST);
+                }
+                LRESULT(0)
+            }
             m if m >= 0xc000 && m == taskbar_message() => {
                 if GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TOPMOST.0 as isize == 0 {
                     notify(h.0 as isize, m)
@@ -105,8 +134,17 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 LRESULT(0)
             }
             glint_platform::tray::CALLBACK => {
-                // Explorer may send rather than post a tray notification.
-                let _ = PostMessageW(Some(h), msg, w, l);
+                // NEVER re-post tray::CALLBACK itself: TrackPopupMenuEx runs a nested modal
+                // message loop that dispatches queued messages straight back into this proc,
+                // which would create an infinite 100% CPU spin loop. Translate only the two
+                // user actions into distinct message IDs not handled by this proc.
+                if !glint_platform::tray::menu_open() {
+                    match l.0 as u32 {
+                        WM_LBUTTONUP => notify(h.0 as isize, TRAY_LEFT),
+                        WM_RBUTTONUP => notify(h.0 as isize, TRAY_RIGHT),
+                        _ => {}
+                    }
+                }
                 LRESULT(0)
             }
             WM_ERASEBKGND | WM_SETCURSOR => LRESULT(1),
@@ -172,11 +210,38 @@ impl Window {
     pub fn show(&self, hud: bool) {
         // SAFETY: Owned by the calling thread. The recording HUD is deliberately nonactivating.
         unsafe {
-            let _ = ShowWindow(self.0, if hud { SW_SHOWNOACTIVATE } else { SW_SHOW });
             if !hud {
+                let _ = SetWindowPos(
+                    self.0,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                );
+                let _ = BringWindowToTop(self.0);
                 let _ = SetForegroundWindow(self.0);
+                if GetForegroundWindow() != self.0 {
+                    let fg = GetForegroundWindow();
+                    let cur_tid = GetCurrentThreadId();
+                    let fg_tid = if !fg.0.is_null() {
+                        GetWindowThreadProcessId(fg, None)
+                    } else {
+                        0
+                    };
+                    if fg_tid != 0 && fg_tid != cur_tid {
+                        let attached = AttachThreadInput(cur_tid, fg_tid, true).as_bool();
+                        let _ = BringWindowToTop(self.0);
+                        let _ = SetForegroundWindow(self.0);
+                        if attached {
+                            let _ = AttachThreadInput(cur_tid, fg_tid, false);
+                        }
+                    }
+                }
                 let _ = SetFocus(Some(self.0));
             } else {
+                let _ = ShowWindow(self.0, SW_SHOWNOACTIVATE);
                 SetTimer(Some(self.0), CLOCK, 100, None);
             }
         }

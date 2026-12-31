@@ -9,7 +9,10 @@ use glint_platform::{
     tray::{self, Tray},
 };
 use glint_renderer::Renderer;
-use std::{sync::mpsc, time::Instant};
+use std::{
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 use windows::Win32::{
     Graphics::Dwm::DwmFlush,
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
@@ -20,6 +23,16 @@ struct Overlay {
     window: Window,
     _markers: Vec<Window>,
     desktop: Option<CapturedDesktop>,
+    shown_at: Instant,
+}
+impl Drop for Overlay {
+    fn drop(&mut self) {
+        hotkey::set_overlay_active(false);
+        // SAFETY: Release any active pointer capture owned by this thread on teardown.
+        unsafe {
+            let _ = ReleaseCapture();
+        }
+    }
 }
 struct App {
     state: AppState,
@@ -88,12 +101,15 @@ impl App {
             window,
             desktop: Some(desktop),
             _markers: vec![],
+            shown_at: Instant::now(),
         });
         self.last = Instant::now();
         self.dirty = true;
         self.paint()?;
-        if let Some(o) = &self.overlay {
-            o.window.show(false)
+        if let Some(o) = &mut self.overlay {
+            o.shown_at = Instant::now();
+            o.window.show(false);
+            hotkey::set_overlay_active(true);
         }
         Ok(())
     }
@@ -148,6 +164,7 @@ impl App {
         glint_renderer::export(d, &self.state.view(), r)
     }
     fn hide(&mut self) {
+        hotkey::set_overlay_active(false);
         self.overlay = None;
         self.dirty = false;
         reduce(&mut self.state, InputEvent::Reset);
@@ -237,6 +254,7 @@ impl App {
                     window,
                     _markers: markers,
                     desktop: None,
+                    shown_at: Instant::now(),
                 });
                 let handle = self.host.0.0 as isize;
                 self.record = Some(Recorder::start(r, path, cfg, move || {
@@ -319,15 +337,40 @@ impl App {
         if m.hwnd == self.host.0 {
             match m.message {
                 win::CANCEL => self.quit = true,
-                hotkey::TRIGGER | WM_HOTKEY => self.trigger(CaptureMode::Region)?,
-                tray::CALLBACK => match m.lParam.0 as u32 {
-                    WM_LBUTTONUP => self.trigger(CaptureMode::Region)?,
-                    WM_RBUTTONUP | WM_CONTEXTMENU => {
-                        let cmd = tray::menu(self.host.0, &self.cfg, self.record.is_some())?;
-                        self.command(cmd)?
+                hotkey::CANCEL_OVERLAY => {
+                    if self.overlay.is_some() && self.record.is_none() {
+                        self.hide();
                     }
-                    _ => {}
-                },
+                }
+                hotkey::TRIGGER | WM_HOTKEY => {
+                    if self.overlay.is_some() && self.record.is_none() {
+                        self.hide();
+                    } else {
+                        self.trigger(CaptureMode::Region)?
+                    }
+                }
+                win::TRAY_LEFT => {
+                    if self.overlay.is_some() && self.record.is_none() {
+                        self.hide();
+                    } else {
+                        self.trigger(CaptureMode::Region)?
+                    }
+                }
+                win::TRAY_RIGHT => {
+                    if self.overlay.is_some() && self.record.is_none() {
+                        self.hide();
+                    }
+                    let cmd = tray::menu(self.host.0, &self.cfg, self.record.is_some())?;
+                    if (1..=5).contains(&cmd) {
+                        // Let Windows finish dismissing the tray menu & taskbar overflow before capturing.
+                        std::thread::sleep(Duration::from_millis(35));
+                        // SAFETY: Wait one DWM composition frame after menu dismissal.
+                        unsafe {
+                            let _ = DwmFlush();
+                        }
+                    }
+                    self.command(cmd)?
+                }
                 win::OCR_READY => self.ocr_done()?,
                 win::RECORD_DONE => {
                     if let Some(rec) = self.record.take() {
@@ -353,8 +396,12 @@ impl App {
             WM_MOUSEMOVE => self.dispatch(Move(p))?,
             WM_LBUTTONDOWN => {
                 if !hud {
-                    // SAFETY: Capture pointer events for the life of this drag, including outside the virtual bounds.
+                    // SAFETY: Reclaim foreground focus if needed and capture pointer events for this drag.
                     unsafe {
+                        if GetForegroundWindow() != m.hwnd {
+                            let _ = SetForegroundWindow(m.hwnd);
+                            let _ = SetFocus(Some(m.hwnd));
+                        }
                         SetCapture(m.hwnd);
                     }
                 }
@@ -369,6 +416,17 @@ impl App {
             }
             WM_MOUSEWHEEL if !hud => self.dispatch(Wheel((m.wParam.0 >> 16) as i16 as i32))?,
             WM_RBUTTONDOWN | win::CANCEL => self.dispatch(Invoke(Action::Close))?,
+            win::OVERLAY_LOST_FOCUS if !hud => {
+                let elapsed = self
+                    .overlay
+                    .as_ref()
+                    .map(|o| o.shown_at.elapsed())
+                    .unwrap_or_default();
+                if elapsed >= Duration::from_millis(120) {
+                    self.hide();
+                }
+            }
+            win::CAPTURE_LOST if !hud => self.dispatch(CancelDrag)?,
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 if let Some(a) = win::key(m.wParam.0) {
                     if m.lParam.0 & (1 << 30) != 0 && !matches!(a, Action::Undo | Action::Redo) {

@@ -1,24 +1,59 @@
-use std::sync::atomic::{AtomicIsize, AtomicU8, Ordering::Relaxed};
+use std::{
+    sync::{
+        atomic::{AtomicBool, AtomicIsize, AtomicU8, Ordering},
+        mpsc,
+    },
+    thread::{self, JoinHandle},
+};
 use windows::{
     Win32::{
         Foundation::*,
-        System::{LibraryLoader::GetModuleHandleW, Threading::CreateMutexW},
+        System::{
+            LibraryLoader::GetModuleHandleW,
+            Threading::{CreateMutexW, GetCurrentThreadId},
+        },
         UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
     core::{Result, w},
 };
+
 pub const TRIGGER: u32 = WM_APP + 1;
+pub const CANCEL_OVERLAY: u32 = WM_APP + 14;
 pub const PRINT_ID: i32 = 121;
+
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 static MODS: AtomicU8 = AtomicU8::new(0);
+static OVERLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+pub fn set_overlay_active(active: bool) {
+    OVERLAY_ACTIVE.store(active, Ordering::Release);
+}
+
 unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     // SAFETY: HC_ACTION supplies a live KBDLLHOOKSTRUCT. Never retain the pointer or consume a release.
+    // Runs on a dedicated hook-only thread so UI work or modal menus can never stall keyboard input.
     unsafe {
         if code == HC_ACTION as i32 {
             let key = &*(l.0 as *const KBDLLHOOKSTRUCT);
             if !key.flags.contains(LLKHF_INJECTED) {
                 let vk = VIRTUAL_KEY(key.vkCode as u16);
                 let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+
+                // Unblockable Escape kill-switch whenever the fullscreen capture overlay is open,
+                // guaranteeing the user can always dismiss even if focus was lost or stolen.
+                if vk == VK_ESCAPE && down && OVERLAY_ACTIVE.load(Ordering::Acquire) {
+                    let target = WINDOW.load(Ordering::Acquire);
+                    if target != 0 {
+                        let _ = PostMessageW(
+                            Some(HWND(target as _)),
+                            CANCEL_OVERLAY,
+                            WPARAM(0),
+                            LPARAM(0),
+                        );
+                    }
+                    return LRESULT(1);
+                }
+
                 let bit = match vk {
                     VK_LWIN => 1,
                     VK_RWIN => 2,
@@ -28,11 +63,11 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     _ => 0,
                 };
                 let old = if down {
-                    MODS.fetch_or(bit, Relaxed)
+                    MODS.fetch_or(bit, Ordering::Relaxed)
                 } else {
                     // Releasing Win or Shift also clears the S repeat latch so missed S keyups never stick.
                     let clear = if bit & 15 != 0 { bit | 16 } else { bit };
-                    MODS.fetch_and(!clear, Relaxed)
+                    MODS.fetch_and(!clear, Ordering::Relaxed)
                 };
                 if vk == VK_S && down {
                     let held = |k: VIRTUAL_KEY| GetAsyncKeyState(k.0 as i32) < 0;
@@ -51,31 +86,121 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                                 },
                             };
                             SendInput(&[input], size_of::<INPUT>() as i32);
-                            let _ = PostMessageW(
-                                Some(HWND(WINDOW.load(Relaxed) as _)),
-                                TRIGGER,
-                                WPARAM(0),
-                                LPARAM(0),
-                            );
+                            let target = WINDOW.load(Ordering::Acquire);
+                            if target != 0 {
+                                let _ = PostMessageW(
+                                    Some(HWND(target as _)),
+                                    TRIGGER,
+                                    WPARAM(0),
+                                    LPARAM(0),
+                                );
+                            }
                         }
                         return LRESULT(1);
                     }
                     // Clear S repeat latch when S is pressed without Win+Shift.
-                    MODS.fetch_and(!16, Relaxed);
+                    MODS.fetch_and(!16, Ordering::Relaxed);
                 }
             }
         }
         CallNextHookEx(None, code, w, l)
     }
 }
+
+struct HookThread {
+    tid: u32,
+    join: Option<JoinHandle<()>>,
+}
+
+impl HookThread {
+    fn start() -> Result<Self> {
+        let (tx, rx) = mpsc::sync_channel::<Result<u32>>(1);
+        let join = thread::Builder::new()
+            .name("glint-kbd-hook".into())
+            .spawn(move || {
+                // SAFETY: Dedicated thread owns both the message queue and the WH_KEYBOARD_LL hook.
+                unsafe {
+                    // Force creation of this thread's message queue before publishing our thread ID.
+                    let mut msg = MSG::default();
+                    let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+
+                    let mut initial = 0;
+                    for (key, bit) in [(VK_LWIN, 1), (VK_RWIN, 2), (VK_LSHIFT, 4), (VK_RSHIFT, 8)] {
+                        if GetAsyncKeyState(key.0 as i32) < 0 {
+                            initial |= bit
+                        }
+                    }
+                    MODS.store(initial, Ordering::Relaxed);
+
+                    let module = match GetModuleHandleW(None) {
+                        Ok(m) => m,
+                        Err(e) => {
+                            let _ = tx.send(Err(e));
+                            return;
+                        }
+                    };
+                    let h =
+                        match SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), Some(module.into()), 0)
+                        {
+                            Ok(h) => h,
+                            Err(e) => {
+                                let _ = tx.send(Err(e));
+                                return;
+                            }
+                        };
+
+                    let tid = GetCurrentThreadId();
+                    if tx.send(Ok(tid)).is_err() {
+                        let _ = UnhookWindowsHookEx(h);
+                        return;
+                    }
+
+                    while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+                        let _ = TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                    let _ = UnhookWindowsHookEx(h);
+                }
+            })
+            .map_err(|_| windows::core::Error::from_hresult(E_FAIL))?;
+
+        match rx.recv() {
+            Ok(Ok(tid)) => Ok(Self {
+                tid,
+                join: Some(join),
+            }),
+            Ok(Err(e)) => {
+                let _ = join.join();
+                Err(e)
+            }
+            Err(_) => {
+                let _ = join.join();
+                Err(windows::core::Error::from_hresult(E_FAIL))
+            }
+        }
+    }
+}
+
+impl Drop for HookThread {
+    fn drop(&mut self) {
+        // SAFETY: The thread created its message queue before publishing `tid`.
+        unsafe {
+            let _ = PostThreadMessageW(self.tid, WM_QUIT, WPARAM(0), LPARAM(0));
+        }
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+    }
+}
+
 pub struct Hotkeys {
     hwnd: HWND,
-    hook: Option<HHOOK>,
+    hook: Option<HookThread>,
     print: bool,
 }
 impl Hotkeys {
     pub fn new(hwnd: HWND) -> Self {
-        WINDOW.store(hwnd.0 as isize, Relaxed);
+        WINDOW.store(hwnd.0 as isize, Ordering::Release);
         Self {
             hwnd,
             hook: None,
@@ -83,26 +208,10 @@ impl Hotkeys {
         }
     }
     pub fn override_key(&mut self, on: bool) -> Result<()> {
-        // SAFETY: The callback lives in this process for the lifetime of the hook and is removed on Drop.
-        unsafe {
-            if on && self.hook.is_none() {
-                let mut initial = 0;
-                for (key, bit) in [(VK_LWIN, 1), (VK_RWIN, 2), (VK_LSHIFT, 4), (VK_RSHIFT, 8)] {
-                    if GetAsyncKeyState(key.0 as i32) < 0 {
-                        initial |= bit
-                    }
-                }
-                MODS.store(initial, Relaxed);
-                self.hook = Some(SetWindowsHookExW(
-                    WH_KEYBOARD_LL,
-                    Some(hook),
-                    Some(GetModuleHandleW(None)?.into()),
-                    0,
-                )?)
-            } else if !on && let Some(h) = self.hook {
-                UnhookWindowsHookEx(h)?;
-                self.hook = None
-            }
+        if on && self.hook.is_none() {
+            self.hook = Some(HookThread::start()?);
+        } else if !on {
+            self.hook = None;
         }
         Ok(())
     }
@@ -126,10 +235,13 @@ impl Hotkeys {
 }
 impl Drop for Hotkeys {
     fn drop(&mut self) {
+        set_overlay_active(false);
         let _ = self.override_key(false);
         let _ = self.print_screen(false);
+        WINDOW.store(0, Ordering::Release);
     }
 }
+
 pub struct Instance(HANDLE);
 impl Instance {
     pub fn acquire() -> Result<Option<Self>> {
@@ -157,5 +269,22 @@ impl Drop for Instance {
         unsafe {
             let _ = CloseHandle(self.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dedicated_hook_thread_starts_toggles_and_stops_cleanly() {
+        let mut keys = Hotkeys::new(HWND::default());
+        keys.override_key(true).expect("install hook thread");
+        set_overlay_active(true);
+        assert!(OVERLAY_ACTIVE.load(Ordering::Acquire));
+        keys.override_key(false).expect("remove hook thread");
+        keys.override_key(true).expect("reinstall hook thread");
+        drop(keys);
+        assert!(!OVERLAY_ACTIVE.load(Ordering::Acquire));
     }
 }

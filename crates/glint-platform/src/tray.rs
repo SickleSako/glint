@@ -1,7 +1,10 @@
 use crate::{capture::Dib, wide};
 use anyhow::{Result, ensure};
 use glint_core::{Config, Rect, Rgba8};
-use std::path::Path;
+use std::{
+    path::Path,
+    sync::atomic::{AtomicBool, AtomicIsize, Ordering},
+};
 use windows::{
     Win32::{
         Foundation::*,
@@ -19,6 +22,32 @@ pub const SETTINGS: u32 = 13;
 pub const QUIT: u32 = 14;
 pub const UNLOCK: u32 = 15;
 pub const STOP: u32 = 16;
+
+static MENU_OPEN: AtomicBool = AtomicBool::new(false);
+static LAST_TOAST: AtomicIsize = AtomicIsize::new(0);
+
+pub fn menu_open() -> bool {
+    MENU_OPEN.load(Ordering::Acquire)
+}
+
+struct MenuGuard;
+impl MenuGuard {
+    fn enter() -> Option<Self> {
+        if MENU_OPEN
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            Some(Self)
+        } else {
+            None
+        }
+    }
+}
+impl Drop for MenuGuard {
+    fn drop(&mut self) {
+        MENU_OPEN.store(false, Ordering::Release);
+    }
+}
 pub struct Tray {
     data: NOTIFYICONDATAW,
 }
@@ -93,6 +122,9 @@ impl Drop for Tray {
     }
 }
 pub(crate) fn popup(hwnd: HWND, items: &[(u32, &str, bool)]) -> Result<u32> {
+    let Some(_guard) = MenuGuard::enter() else {
+        return Ok(0);
+    };
     // SAFETY: Menu belongs to this thread and stays valid for the synchronous modal loop.
     unsafe {
         let menu = CreatePopupMenu()?;
@@ -352,6 +384,13 @@ fn toast_window(text: &str, swatch: Option<Rgba8>, visible: bool) -> Result<()> 
         if !visible {
             DestroyWindow(h)?;
             return Ok(());
+        }
+        let prev = LAST_TOAST.swap(h.0 as isize, Ordering::AcqRel);
+        if prev != 0 {
+            let prev_hwnd = HWND(prev as _);
+            if IsWindow(Some(prev_hwnd)).as_bool() {
+                let _ = DestroyWindow(prev_hwnd);
+            }
         }
         let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
         SetTimer(Some(h), 1, 2300, None);

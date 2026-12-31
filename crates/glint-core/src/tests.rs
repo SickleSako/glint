@@ -477,3 +477,18 @@ fn inset_and_invalid_desktop_never_panic() {
     assert!(invalid.crop(Rect::new(0, 0, 5, 5)).is_none());
     assert_eq!(invalid.sample(Point::new(1, 1), true), Rgba8::default());
 }
+#[test]
+fn cancel_drag_recovers_cleanly() {
+    let mut s = open(Region);
+    reduce(&mut s, Down(START));
+    assert_eq!(s.phase(), Dragging);
+    reduce(&mut s, CancelDrag);
+    assert_eq!(s.phase(), HoverSnap);
+    assert_eq!(s.selection(), None);
+
+    reduce(&mut s, Down(START));
+    reduce(&mut s, Move(END));
+    reduce(&mut s, CancelDrag);
+    assert_eq!(s.phase(), Adjusting);
+    assert_eq!(s.selection(), Some(REGION));
+}

@@ -300,11 +300,12 @@ impl Output {
     fn refresh(&mut self, image: &mut CapturedDesktop, curve: Tonemap) -> Result<()> {
         // SAFETY: Each successful AcquireNextFrame is paired with ReleaseFrame, including error paths.
         unsafe {
-            for _ in 0..4 {
+            let tries = if self.ready { 1 } else { 2 };
+            for _ in 0..tries {
                 let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
                 let mut res = None;
                 match self.dup.AcquireNextFrame(
-                    if self.ready { 0 } else { 60 },
+                    if self.ready { 0 } else { 16 },
                     &mut info,
                     &mut res,
                 ) {
@@ -312,7 +313,7 @@ impl Output {
                     Err(e) => return Err(e.into()),
                     Ok(()) => {}
                 }
-                if info.AccumulatedFrames == 0 {
+                if info.AccumulatedFrames == 0 && info.LastPresentTime == 0 {
                     self.dup.ReleaseFrame()?;
                     if self.ready {
                         return Ok(());
