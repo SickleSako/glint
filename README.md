@@ -1,8 +1,15 @@
-# Glint
+<p align="center">
+  <img src="docs/glint-icon.png" alt="Glint app icon" width="128" height="128" />
+</p>
 
-An ultra-fast, native Windows 11 screenshot, annotation, OCR, color picker, and screen recording utility written in Rust with Direct2D, DirectComposition, DXGI Desktop Duplication, WinRT OCR, and Media Foundation.
+<h1 align="center">Glint</h1>
 
-- **1.67 MB** standalone executable — no installer, no runtime, no telemetry
+<p align="center">
+  <strong>Ultra-fast native Windows 11 screenshot, annotation, OCR, color picker, and screen recording utility</strong><br/>
+  Written in Rust with Direct2D, DirectComposition, DXGI Desktop Duplication, WinRT OCR, and Media Foundation.
+</p>
+
+- **~1.8 MB** standalone executable — native Windows icon, no installer, no runtime, no telemetry
 - **~2.1 MiB** idle private RAM (**0% CPU**, **0 MB VRAM** when idle in the system tray)
 - **Instant Copy (`⚡`)** — drag & release copies to clipboard and auto-saves straight to `Pictures\Screenshots`, or hold `Shift` (or toggle `⚡` off) to open the full annotation/pin/redact dock
 - **Dedicated keyboard hook thread** — zero keystroke lag, unblockable `Esc` dismiss, and clean `Win+Shift+S` override

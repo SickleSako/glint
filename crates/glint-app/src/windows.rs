@@ -171,8 +171,14 @@ impl Window {
         // SAFETY: Static class strings and proc outlive each HWND. No Rust pointers are passed to Windows.
         unsafe {
             let instance = GetModuleHandleW(None)?;
+            let app_icon = LoadIconW(
+                Some(instance.into()),
+                PCWSTR(std::ptr::without_provenance(1)),
+            )
+            .unwrap_or_default();
             RegisterClassW(&WNDCLASSW {
                 hInstance: instance.into(),
+                hIcon: app_icon,
                 lpszClassName: class,
                 lpfnWndProc: Some(proc),
                 ..Default::default()

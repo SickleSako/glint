@@ -85,7 +85,7 @@ dependencies = [
 
 [[package]]
 name = "glint-app"
-version = "0.1.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "glint-core",
@@ -97,7 +97,7 @@ dependencies = [
 
 [[package]]
 name = "glint-core"
-version = "0.1.0"
+version = "1.0.1"
 dependencies = [
  "regex",
  "serde",
@@ -106,7 +106,7 @@ dependencies = [
 
 [[package]]
 name = "glint-platform"
-version = "0.1.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "glint-core",
@@ -117,7 +117,7 @@ dependencies = [
 
 [[package]]
 name = "glint-renderer"
-version = "0.1.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "glint-core",

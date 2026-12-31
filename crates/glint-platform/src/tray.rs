@@ -53,6 +53,27 @@ pub struct Tray {
     data: NOTIFYICONDATAW,
 }
 fn icon() -> Result<HICON> {
+    // Prefer the multi-resolution icon embedded in glint.exe (resource ID 1) loaded at the exact
+    // system DPI-aware small icon dimensions so the tray icon stays razor-sharp at 100-200% scale.
+    // SAFETY: Loads a fresh owned HICON handle (no LR_SHARED) that Tray::drop destroys.
+    unsafe {
+        if let Ok(module) = GetModuleHandleW(None) {
+            let cx = GetSystemMetrics(SM_CXSMICON).max(16);
+            let cy = GetSystemMetrics(SM_CYSMICON).max(16);
+            if let Ok(handle) = LoadImageW(
+                Some(module.into()),
+                PCWSTR(std::ptr::without_provenance(1)),
+                IMAGE_ICON,
+                cx,
+                cy,
+                LR_DEFAULTCOLOR,
+            ) && !handle.is_invalid()
+            {
+                return Ok(HICON(handle.0));
+            }
+        }
+    }
+    // Fallback procedural icon when running inside test harnesses without embedded resources.
     let mut dib = Dib::new(Rect::new(0, 0, 32, 32))?;
     for (i, pixel) in dib.pixels().as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let mut a = 0;
