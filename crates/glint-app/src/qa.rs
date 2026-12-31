@@ -99,6 +99,7 @@ fn presentation() -> Result<String> {
             cursor: start,
             format: ColorFormat::Hex,
             audio: true,
+            instant: false,
         },
     );
     reduce(&mut s, Down(start));
@@ -149,6 +150,7 @@ pub fn renders(path: &Path) -> Result<()> {
                 cursor,
                 format: ColorFormat::Hex,
                 audio: true,
+                instant: mode == CaptureMode::ColorPicker,
             },
         );
         reduce(&mut s, Tick(1.));

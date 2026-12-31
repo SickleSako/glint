@@ -126,7 +126,12 @@ fn bars(c: &Canvas, v: &UiViewModel) -> Result<()> {
             rgba(0xc2dcff, 0.95),
         );
         c.fill(
-            Rect::new(v.top.x + px(295.), v.top.y + px(15.), 1, px(26.)),
+            Rect::new(v.top.x + px(296.), v.top.y + px(15.), 1, px(26.)),
+            0.,
+            rgba(ICE, 0.16),
+        );
+        c.fill(
+            Rect::new(v.top.x + px(347.), v.top.y + px(15.), 1, px(26.)),
             0.,
             rgba(ICE, 0.16),
         );
@@ -154,7 +159,9 @@ fn bars(c: &Canvas, v: &UiViewModel) -> Result<()> {
     for b in &v.buttons {
         let a = b.action;
         let r = b.rect;
-        let active = matches!(a,Tool(t) if Some(t)==v.tool) || matches!(a,Audio if v.audio);
+        let active = matches!(a,Tool(t) if Some(t)==v.tool)
+            || matches!(a, Audio if v.audio)
+            || matches!(a, Instant if v.instant);
         if matches!(a, Ocr | Copy) {
             c.fill(
                 Rect::new(r.x - px(6.), r.y + px(9.), 1, r.h - px(18.)),
@@ -172,6 +179,8 @@ fn bars(c: &Canvas, v: &UiViewModel) -> Result<()> {
                     rgba(if hovered { 0xffffff } else { 0xdfeafa }, 1.)
                 } else if a == Close {
                     rgba(0xf15959, 0.6)
+                } else if a == Instant && v.instant {
+                    rgba(0xffd166, if hovered { 0.24 } else { 0.16 })
                 } else {
                     rgba(0xbbd5fa, if active { 0.22 } else { 0.12 })
                 },
@@ -181,10 +190,15 @@ fn bars(c: &Canvas, v: &UiViewModel) -> Result<()> {
             rgba(0x131b27, 1.)
         } else if a == Swatch {
             color(v.swatch, 1.)
+        } else if a == Instant && v.instant {
+            rgba(0xffd878, 1.)
         } else {
             ink
         };
-        if (a == Undo && v.annotations.is_empty()) || (a == Audio && !v.audio) {
+        if (a == Undo && v.annotations.is_empty())
+            || (a == Audio && !v.audio)
+            || (a == Instant && !v.instant)
+        {
             col.a = 0.45
         }
         if a == Pause && v.paused {
@@ -232,6 +246,13 @@ fn bars(c: &Canvas, v: &UiViewModel) -> Result<()> {
             Mode(CaptureMode::Record) => "Record   3",
             Mode(CaptureMode::Ocr) => "Extract text   4",
             Mode(CaptureMode::ColorPicker) => "Pick color   5",
+            Instant => {
+                if v.instant {
+                    "Instant copy: ON   I · Hold Shift to edit"
+                } else {
+                    "Instant copy: OFF   I · Opens edit dock"
+                }
+            }
             Close => "Close   Esc",
             Tool(crate_tool::Arrow) => "Arrow",
             Tool(crate_tool::Box) => "Box",

@@ -22,6 +22,7 @@ pub const SETTINGS: u32 = 13;
 pub const QUIT: u32 = 14;
 pub const UNLOCK: u32 = 15;
 pub const STOP: u32 = 16;
+pub const INSTANT: u32 = 17;
 
 static MENU_OPEN: AtomicBool = AtomicBool::new(false);
 static LAST_TOAST: AtomicIsize = AtomicIsize::new(0);
@@ -167,6 +168,7 @@ pub fn menu(hwnd: HWND, cfg: &Config, recording: bool) -> Result<u32> {
         (5, "Color picker", false),
         (0, "", false),
         (FOLDER, "Open captures folder", false),
+        (INSTANT, "Instant copy on release", cfg.instant_capture),
         (OVERRIDE, "Override Win+Shift+S", cfg.win_shift_s_override),
         (STARTUP, "Launch at Windows startup", cfg.launch_at_startup),
         (SETTINGS, "Settings", false),

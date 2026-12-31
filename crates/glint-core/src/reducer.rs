@@ -82,6 +82,10 @@ fn invoke(s: &mut AppState, a: Action) -> Vec<Effect> {
         Format => s.format = s.format.next(),
         Average => s.average = !s.average,
         Audio => s.audio = !s.audio,
+        Instant => {
+            s.instant = !s.instant;
+            return vec![Effect::Instant(s.instant)];
+        }
         Fullscreen if s.mode != CaptureMode::ColorPicker => {
             if let Some(r) = s.active_monitor().bounds.intersect(s.bounds) {
                 s.selection = Some(r);
@@ -91,6 +95,9 @@ fn invoke(s: &mut AppState, a: Action) -> Vec<Effect> {
                 s.history = History::default();
                 if s.mode == CaptureMode::Ocr {
                     return invoke(s, Action::Ocr);
+                }
+                if s.mode == CaptureMode::Region && s.instant && !s.hold_edit {
+                    return invoke(s, Action::Copy);
                 }
                 adjust(s);
             }
@@ -155,6 +162,7 @@ pub fn reduce(s: &mut AppState, event: InputEvent) -> Vec<Effect> {
             cursor,
             format,
             audio,
+            instant,
         } => {
             *s = AppState {
                 mode,
@@ -164,6 +172,7 @@ pub fn reduce(s: &mut AppState, event: InputEvent) -> Vec<Effect> {
                 cursor,
                 format,
                 audio,
+                instant,
                 phase: HoverSnap,
                 zoom: 10,
                 loupe: Spring2D::at(cursor),
@@ -206,6 +215,9 @@ pub fn reduce(s: &mut AppState, event: InputEvent) -> Vec<Effect> {
                 return invoke(s, Action::Copy);
             }
             if s.phase == HoverSnap && s.mode == CaptureMode::Window && s.selection.is_some() {
+                if s.instant && !s.hold_edit {
+                    return invoke(s, Action::Copy);
+                }
                 adjust(s);
                 return vec![];
             }
@@ -248,12 +260,20 @@ pub fn reduce(s: &mut AppState, event: InputEvent) -> Vec<Effect> {
             if let Some((_, a)) = s.draft.take() {
                 s.history.push(a)
             }
-            if s.drag.take().is_some() {
+            if let Some(d) = s.drag.take() {
                 if s.selection.is_none_or(|r| r.w < 1 || r.h < 1) {
                     s.selection = None;
                     s.phase = HoverSnap
                 } else if s.mode == CaptureMode::Ocr {
                     return invoke(s, Action::Ocr);
+                } else if s.mode == CaptureMode::Region
+                    && s.tool.is_none()
+                    && d.handle == ResizeHandle::Outside
+                    && s.instant
+                    && !s.hold_edit
+                    && s.selection.is_some_and(|r| r.w >= 2 && r.h >= 2)
+                {
+                    return invoke(s, Action::Copy);
                 } else {
                     adjust(s);
                     if s.tool.is_some() {
@@ -262,6 +282,7 @@ pub fn reduce(s: &mut AppState, event: InputEvent) -> Vec<Effect> {
                 }
             }
         }
+        HoldEdit(h) => s.hold_edit = h,
         Sensitive(boxes) => {
             if let Some(r) = s.selection {
                 for b in boxes {

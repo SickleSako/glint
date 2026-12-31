@@ -77,6 +77,7 @@ pub fn key(vk: usize) -> Option<Action> {
         0x59 if ctrl => Action::Redo,
         0x43 if ctrl => Action::Copy,
         0x46 if !ctrl => Action::Fullscreen,
+        0x49 if !ctrl => Action::Instant,
         0x4f => Action::Ocr,
         0x50 => Action::Pin,
         0x58 => Action::Redact,

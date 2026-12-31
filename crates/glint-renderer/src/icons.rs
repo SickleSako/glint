@@ -13,12 +13,13 @@ pub fn icon(c: &Canvas, a: Action, center: Point, s: f32, ink: Color) -> Result<
     };
     let r = |x, y, w, h| Rect::from_points(p(x, y), p(x + w, y + h));
     let w = 1.7 * s;
-    let line = |points: &[(i32, i32)]| {
-        c.path(
-            &points.iter().map(|&(x, y)| pt(p(x, y))).collect::<Vec<_>>(),
-            w,
-            ink,
-        )
+    let line = |points: &[(i32, i32)]| -> Result<()> {
+        let mut buf = [xy(0., 0.); 12];
+        let n = points.len().min(buf.len());
+        for (dst, &(x, y)) in buf.iter_mut().zip(points.iter().take(n)) {
+            *dst = pt(p(x, y));
+        }
+        c.path(&buf[..n], w, ink)
     };
     let corners = || -> Result<()> {
         for path in [
@@ -156,6 +157,17 @@ pub fn icon(c: &Canvas, a: Action, center: Point, s: f32, ink: Color) -> Result<
             line(&[(3, 9), (7, 9), (12, 5), (12, 19), (7, 15), (3, 15), (3, 9)])?;
             line(&[(16, 9), (17, 12), (16, 15)])?;
             line(&[(19, 6), (21, 12), (19, 18)])?
+        }
+        Instant => {
+            line(&[
+                (13, 3),
+                (6, 13),
+                (12, 13),
+                (11, 21),
+                (18, 11),
+                (12, 11),
+                (13, 3),
+            ])?;
         }
         Format | Average | Fullscreen => {}
     }

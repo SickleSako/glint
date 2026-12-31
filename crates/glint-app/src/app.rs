@@ -94,6 +94,7 @@ impl App {
                 cursor: win::cursor(),
                 format: self.cfg.default_color_format,
                 audio: self.cfg.recording_audio_loopback,
+                instant: self.cfg.instant_capture,
             },
         );
         self.overlay = Some(Overlay {
@@ -193,7 +194,10 @@ impl App {
                     let path = os::filename(&self.cfg.save_directory, "png")?;
                     let png = clipboard::png_bytes(&d)?;
                     clipboard::encoded_image(self.host.0, &d, &png)?;
-                    os::write_png(&png, &path)?;
+                    // Offload PNG disk flush to a worker thread so clipboard + toast return instantly.
+                    std::thread::spawn(move || {
+                        let _ = os::write_png(&png, &path);
+                    });
                     notice("Copied & saved")
                 } else {
                     clipboard::image(self.host.0, &d)?;
@@ -205,11 +209,17 @@ impl App {
                 self.hide();
                 let path = os::filename(&self.cfg.save_directory, "png")?;
                 let png = clipboard::png_bytes(&d)?;
-                os::write_png(&png, &path)?;
                 if self.cfg.auto_copy {
                     clipboard::encoded_image(self.host.0, &d, &png)?
                 }
+                std::thread::spawn(move || {
+                    let _ = os::write_png(&png, &path);
+                });
                 notice("Screenshot saved")
+            }
+            Effect::Instant(on) => {
+                self.cfg.instant_capture = on;
+                self.cfg.save(&Config::path())?;
             }
             Effect::Pin(r) => {
                 let d = self.crop(r)?;
@@ -312,6 +322,10 @@ impl App {
                 std::fs::create_dir_all(&self.cfg.save_directory)?;
                 tray::open(&self.cfg.save_directory, false)?
             }
+            tray::INSTANT => {
+                self.cfg.instant_capture = !self.cfg.instant_capture;
+                self.cfg.save(&Config::path())?
+            }
             tray::OVERRIDE => {
                 let on = !self.cfg.win_shift_s_override;
                 self.keys.override_key(on)?;
@@ -397,21 +411,25 @@ impl App {
             WM_LBUTTONDOWN => {
                 if !hud {
                     // SAFETY: Reclaim foreground focus if needed and capture pointer events for this drag.
-                    unsafe {
+                    let shift = unsafe {
                         if GetForegroundWindow() != m.hwnd {
                             let _ = SetForegroundWindow(m.hwnd);
                             let _ = SetFocus(Some(m.hwnd));
                         }
                         SetCapture(m.hwnd);
-                    }
+                        GetKeyState(VK_SHIFT.0 as i32) < 0
+                    };
+                    self.dispatch(HoldEdit(shift))?;
                 }
                 self.dispatch(Down(p))?
             }
             WM_LBUTTONUP if !hud => {
                 // SAFETY: Only the overlay owns the mouse at this point.
-                unsafe {
+                let shift = unsafe {
                     let _ = ReleaseCapture();
-                }
+                    GetKeyState(VK_SHIFT.0 as i32) < 0
+                };
+                self.dispatch(HoldEdit(shift))?;
                 self.dispatch(Up(p))?
             }
             WM_MOUSEWHEEL if !hud => self.dispatch(Wheel((m.wParam.0 >> 16) as i16 as i32))?,

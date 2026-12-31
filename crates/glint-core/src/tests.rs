@@ -28,6 +28,7 @@ fn open(mode: CaptureMode) -> AppState {
             cursor: START,
             format: ColorFormat::Hex,
             audio: true,
+            instant: false,
         },
     );
     reduce(&mut s, Tick(1.));
@@ -235,6 +236,7 @@ fn configuration_defaults_and_roundtrip() {
         c.win_shift_s_override
             && c.auto_copy
             && c.auto_save
+            && c.instant_capture
             && !c.launch_at_startup
             && c.recording_audio_loopback
     );
@@ -422,7 +424,7 @@ fn actions_are_clickable_and_stay_on_screen() {
     for _ in 0..3 {
         reduce(&mut s, Nudge(1800, 1200));
         let v = s.view();
-        assert_eq!(v.buttons.len(), 19);
+        assert_eq!(v.buttons.len(), 20);
         for b in &v.buttons {
             assert_eq!(v.hit(b.rect.center()), Some(b.action));
             assert_eq!(v.monitor.intersect(b.rect), Some(b.rect))
@@ -491,4 +493,60 @@ fn cancel_drag_recovers_cleanly() {
     reduce(&mut s, CancelDrag);
     assert_eq!(s.phase(), Adjusting);
     assert_eq!(s.selection(), Some(REGION));
+}
+#[test]
+fn instant_capture_region_window_and_shift_override() {
+    let mut s = AppState::default();
+    reduce(
+        &mut s,
+        Open {
+            mode: Region,
+            bounds: DESKTOP,
+            monitors: vec![MonitorInfo {
+                bounds: Rect::new(0, 0, 2560, 1440),
+                dpi: 96,
+            }],
+            windows: vec![REGION],
+            cursor: START,
+            format: ColorFormat::Hex,
+            audio: true,
+            instant: true,
+        },
+    );
+    // Drag & release in instant mode copies and hides immediately.
+    reduce(&mut s, Down(START));
+    assert_eq!(
+        reduce(&mut s, Up(END)),
+        vec![Effect::Copy(REGION), Effect::Hide]
+    );
+    assert_eq!(s.phase(), Hidden);
+
+    // Holding Shift on release opens the edit dock instead of auto-copying.
+    reduce(
+        &mut s,
+        Open {
+            mode: Region,
+            bounds: DESKTOP,
+            monitors: vec![MonitorInfo {
+                bounds: Rect::new(0, 0, 2560, 1440),
+                dpi: 96,
+            }],
+            windows: vec![REGION],
+            cursor: START,
+            format: ColorFormat::Hex,
+            audio: true,
+            instant: true,
+        },
+    );
+    reduce(&mut s, Down(START));
+    reduce(&mut s, HoldEdit(true));
+    assert!(reduce(&mut s, Up(END)).is_empty());
+    assert_eq!(s.phase(), Adjusting);
+
+    // Toggle instant off via Action::Instant persists via Effect::Instant(false).
+    assert_eq!(
+        reduce(&mut s, Invoke(Action::Instant)),
+        vec![Effect::Instant(false)]
+    );
+    assert!(!s.view().instant);
 }

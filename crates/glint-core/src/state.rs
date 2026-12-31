@@ -45,6 +45,7 @@ pub enum Action {
     Format,
     Average,
     Fullscreen,
+    Instant,
 }
 #[derive(Debug)]
 pub enum InputEvent {
@@ -57,6 +58,7 @@ pub enum InputEvent {
         cursor: Point,
         format: ColorFormat,
         audio: bool,
+        instant: bool,
     },
     Move(Point),
     Down(Point),
@@ -67,6 +69,7 @@ pub enum InputEvent {
     Invoke(Action),
     Sensitive(Vec<Rect>),
     Nudge(i32, i32),
+    HoldEdit(bool),
     CancelDrag,
 }
 #[derive(Debug, PartialEq)]
@@ -80,6 +83,7 @@ pub enum Effect {
     Record(Rect, bool),
     Pause(bool),
     Audio(bool),
+    Instant(bool),
     Stop,
 }
 #[derive(Clone, Copy, Debug)]
@@ -117,6 +121,8 @@ pub struct AppState {
     pub(crate) elapsed: f32,
     pub(crate) paused: bool,
     pub(crate) audio: bool,
+    pub(crate) instant: bool,
+    pub(crate) hold_edit: bool,
 }
 pub const SWATCHES: [Rgba8; 6] = [
     Rgba8::rgb(255, 109, 85),
@@ -158,6 +164,7 @@ pub struct UiViewModel<'a> {
     pub elapsed: f32,
     pub paused: bool,
     pub audio: bool,
+    pub instant: bool,
 }
 impl UiViewModel<'_> {
     pub fn hit(&self, p: Point) -> Option<Action> {
@@ -212,10 +219,11 @@ impl AppState {
         let mut dock = Rect::default();
         let recording = self.phase == OverlayPhase::Recording;
         if !recording && self.phase != OverlayPhase::Hidden {
+            let top_w = px(400.);
             top = Rect::new(
-                m.center().x - px(174.),
+                m.center().x - top_w / 2,
                 m.y + px(24. - 14. * (1. - self.scrim.value)),
-                px(348.),
+                top_w,
                 px(56.),
             );
             for (i, mode) in MODES.iter().enumerate() {
@@ -230,8 +238,12 @@ impl AppState {
                 })
             }
             buttons.push(Button {
+                action: Instant,
+                rect: Rect::new(top.x + px(302.), top.y + px(6.), px(42.), px(44.)),
+            });
+            buttons.push(Button {
                 action: Close,
-                rect: Rect::new(top.x + px(300.), top.y + px(6.), px(42.), px(44.)),
+                rect: Rect::new(top.x + px(351.), top.y + px(6.), px(42.), px(44.)),
             });
         }
         if let Some(r) = self.selection.filter(|_| {
@@ -327,6 +339,7 @@ impl AppState {
             elapsed: self.elapsed,
             paused: self.paused,
             audio: self.audio,
+            instant: self.instant,
         }
     }
 }

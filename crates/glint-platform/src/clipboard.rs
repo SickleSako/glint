@@ -18,11 +18,12 @@ pub fn png_bytes(image: &CapturedDesktop) -> Result<Vec<u8>> {
     for p in pixels.as_chunks_mut::<4>().0 {
         p.swap(0, 2)
     }
-    let mut data = vec![];
+    let mut data = Vec::with_capacity(pixels.len() / 8);
     let mut encoder = png::Encoder::new(&mut data, image.width, image.height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(png::Compression::Fast);
+    encoder.set_filter(png::Filter::Sub);
     encoder.write_header()?.write_image_data(&pixels)?;
     Ok(data)
 }
