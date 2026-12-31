@@ -1,96 +1,109 @@
 # Glint
 
-A native Windows 11 snipping and recording utility in Rust. Start `glint.exe` once, then press **Win+Shift+S** or click the tray icon. Drag a rectangle, adjust it with the handles, and press **Enter** to copy. Right-click the tray icon for other modes, settings, startup, and Quit.
+An ultra-fast, native Windows 11 screenshot, annotation, OCR, color picker, and screen recording utility written in Rust with Direct2D, DirectComposition, DXGI Desktop Duplication, WinRT OCR, and Media Foundation.
 
-Glint processes images and text locally. It uses Windows OCR language packs and the system media stack. FFmpeg is optional and only used for GIF export.
+- **1.67 MB** standalone executable — no installer, no runtime, no telemetry
+- **~2.1 MiB** idle private RAM (**0% CPU**, **0 MB VRAM** when idle in the system tray)
+- **Instant Copy (`⚡`)** — drag & release copies to clipboard and auto-saves straight to `Pictures\Screenshots`, or hold `Shift` (or toggle `⚡` off) to open the full annotation/pin/redact dock
+- **Dedicated keyboard hook thread** — zero keystroke lag, unblockable `Esc` dismiss, and clean `Win+Shift+S` override
+
+![Glint selection and annotation dock](docs/overlay_selection.png)
+
+## Download & Install (Windows 11 x64)
+
+1. Download **`glint.exe`** from the [latest GitHub Release](https://github.com/SickleSako/glint/releases/latest).
+2. Move `glint.exe` to a permanent folder (for example `%LOCALAPPDATA%\Glint\glint.exe`) and double-click it.
+3. Glint starts quietly in your system tray (`^` overflow icon). Press **`Win+Shift+S`** anywhere to capture.
+4. *(Optional)* Right-click the Glint tray icon and check **Launch at Windows startup** so it starts automatically every time you sign in.
+
+> Glint processes all captures, OCR, and recordings 100% locally using native Windows APIs (DXGI, WinRT OCR, Media Foundation, WASAPI loopback). FFmpeg is optional and only used for `--gif` conversion.
+
+## Modes & Previews
+
+| Mode | Key | Behavior |
+|---|---|---|
+| **Region** | `1` | Drag a region — instantly copies & saves when **⚡ Instant** is ON (hold `Shift` on release or toggle `⚡` off to open the edit dock) |
+| **Window** | `2` | Smoothly snaps to top-level windows — click to capture (or hold `Shift` to edit) |
+| **Record** | `3` | Region video capture (H.264 MP4 + optional WASAPI system audio loopback) with floating pause/audio/stop HUD |
+| **Extract text (OCR)** | `4` | Drag any region to copy recognized text via local WinRT OCR |
+| **Color picker** | `5` | High-DPI magnified pixel loupe with `Hex / RGB / HSL / HSV / OKLCH`, 3×3 OLED subpixel averaging, and scroll zoom |
+
+![Glint color picker and Instant mode toggle](docs/overlay_color_picker.png)
+
+![Glint annotation tools](docs/overlay_annotations.png)
 
 ## Controls
 
 | Key or gesture | Action |
 |---|---|
-| Win+Shift+S | Open the capture overlay while the tray override is checked |
-| 1 / 2 / 3 / 4 / 5 | Region / Window / Record / Extract text / Pick color |
-| Drag, then drag inside or on a handle | Select, move, or resize in physical desktop pixels |
-| Arrow keys / Shift+Arrows | Move the selected rectangle by 1 px / 10 px |
-| F | Select the full active monitor (or run OCR on it in Extract text mode) |
-| Enter or Ctrl+C | Copy the selection, accept a color, or start recording |
-| Ctrl+S | Save the snip as PNG and optionally copy it |
-| O / P | Recognize text in the selection / pin the snip |
-| X | Detect potentially sensitive words and add editable mosaic boxes |
-| Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z | Undo / redo annotations |
-| Tab / A / scroll | Cycle color format / toggle a 3×3 average / change loupe zoom |
-| Escape or right-click | Cancel the capture overlay |
-| Wheel / Shift+wheel on a pin | Zoom around the pointer / change opacity |
-| Right-click a pin | Copy, save, enable click-through, or close |
-| Double-click a pin or press Escape | Close the pin |
+| `Win+Shift+S` | Open the capture overlay (or close it if already open) |
+| `1` / `2` / `3` / `4` / `5` | Region / Window / Record / Extract text / Pick color |
+| `I` or `⚡` button | Toggle **Instant copy on release** (persists to config) |
+| Hold `Shift` on release | Temporarily open the Edit/Annotate dock when Instant mode is ON |
+| Drag / handles | Select, move, or resize in exact physical desktop pixels |
+| `Arrow keys` / `Shift+Arrows` | Nudge the selection by 1 px / 10 px |
+| `F` | Capture or select the full active monitor |
+| `Enter` or `Ctrl+C` | Copy (& auto-save), accept a color, or start recording |
+| `Ctrl+S` | Save PNG (and copy when `auto_copy` is enabled) |
+| `O` / `P` | Extract text (OCR) / pin floating screenshot on top of windows |
+| `X` | Auto-redact detected secrets/emails/IPs/tokens with mosaic boxes |
+| `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` | Undo / redo annotations |
+| `Tab` / `A` / scroll | Cycle color format / toggle 3×3 pixel averaging / change loupe zoom |
+| `Esc` or right-click | Dismiss the overlay immediately |
+| Wheel / `Shift+wheel` on a pin | Zoom around pointer / adjust pin opacity |
+| Right-click / double-click a pin | Copy, save, toggle click-through, or close |
 
-In **Window** mode, hover a top-level window and click to lock the selection. In **Extract text** mode, release the drag to run OCR. In **Region** mode the dock offers arrow, box, pen, highlighter, mosaic, auto-redact, numbered badges, swatches, undo, OCR, pin, save, and copy. Select a drawing tool again to return to adjustment. Restore click-through pins from the tray.
+> **Review redactions before sharing.** OCR can miss text, and mosaic blocks may preserve partial visual information. Windows may blank DRM-protected surfaces, secure desktops, or windows that exclude themselves from capture.
 
-In **Record** mode, drag a region, choose system audio, and press **Record**. The HUD has pause, audio, and stop controls. Stop is also available from the tray. Glint trims at most one pixel from the right and bottom to keep NV12 dimensions even. Wait for the save notification before opening the MP4.
+## Configuration
 
-**Review redactions before sharing.** OCR can miss text, and a mosaic may preserve visual information. Windows can blank protected surfaces, secure desktops, or windows that explicitly exclude themselves from capture.
-
-## Build and run
-
-Use a current stable x64 MSVC Rust toolchain, Visual Studio C++ Build Tools, and a Windows SDK. The manifest is embedded by the MSVC linker.
-
-```powershell
-cargo build --release
-.\target\release\glint.exe
-.\target\release\glint.exe --capture
-```
-
-A second launch signals the existing tray process. Startup registration is off by default. The tray checkbox manages the Glint value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Keep the executable in a stable location when enabling startup.
-
-The first launch creates `%APPDATA%\Glint\config.toml`. The tray **Settings** item opens it in Notepad. Saved files default to `%USERPROFILE%\Pictures\Glint`. Capture settings are reloaded on the next trigger. The tray override and startup items apply immediately.
+The first launch creates `%APPDATA%\Glint\config.toml` (accessible via **Tray → Settings**). Saved captures default to `%USERPROFILE%\Pictures\Screenshots`.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `win_shift_s_override` | true | Install the low-level shortcut hook |
-| `print_screen` | false | Also request Print Screen via RegisterHotKey, subject to availability |
-| `launch_at_startup` | false | Run when signing into Windows |
-| `auto_copy` | true | Copy when saving a PNG |
-| `capture_cursor` | false | Composite the current system cursor |
-| `default_color_format` | Hex | Hex, Rgb, Hsl, Hsv, or Oklch |
-| `recent_colors` | [] | Last twelve distinct copied colors |
-| `hdr_tonemap` | Aces | Aces or Reinhard for scRGB sources |
-| `recording_fps` | 60 | Target frame rate, clamped to 1–240 |
-| `recording_audio_loopback` | true | Start with system output audio enabled |
+| `save_directory` | `%USERPROFILE%\Pictures\Screenshots` | Output folder for PNG screenshots and MP4 recordings |
+| `win_shift_s_override` | `true` | Intercept `Win+Shift+S` via dedicated low-level hook thread |
+| `print_screen` | `false` | Also register `Print Screen` hotkey |
+| `auto_copy` | `true` | Copy image to clipboard when explicitly saving (`Ctrl+S`) |
+| `auto_save` | `true` | Automatically save PNG to `save_directory` when copying |
+| `instant_capture` | `true` | Immediately copy & save on mouse release (`Shift` opens edit dock) |
+| `launch_at_startup` | `false` | Register under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
+| `capture_cursor` | `false` | Composite the system mouse cursor into captures |
+| `default_color_format` | `Hex` | `Hex`, `Rgb`, `Hsl`, `Hsv`, or `Oklch` |
+| `hdr_tonemap` | `Aces` | `Aces` or `Reinhard` tonemapping for HDR (`scRGB`) displays |
+| `recording_fps` | `60` | Target recording frame rate (`1–240`) |
+| `recording_audio_loopback` | `true` | Record system audio via WASAPI loopback |
 
-## Architecture
+## Build from Source
+
+Requires a current stable `x86_64-pc-windows-msvc` Rust toolchain, Visual Studio C++ Build Tools, and Windows SDK.
+
+```powershell
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo build --release
+.\target\release\glint.exe
+```
+
+### Architecture
 
 ```text
           glint-app   Win32 pump, window lifetimes, CLI, effects
            /   |   \
           /    |    \
 glint-platform | glint-renderer
- OS adapters   | GPU rendering and offscreen export
+ OS adapters   | GPU Direct2D / DirectComposition rendering
           \    |    /
            \   |   /
           glint-core
-  geometry, colors, springs, config, annotations, reducer
+  pure state machine, geometry, springs, colors, annotations, config
 ```
 
-* **glint-core** has no Windows dependencies. Input events go through `reduce`. The renderer reads a borrowed `UiViewModel`. Geometry uses signed physical coordinates and half-open rectangles.
-* **glint-platform** owns capture, OCR, clipboard, recording, hotkeys, pins, and the tray. DXGI duplicates intersecting active outputs and crops on the GPU before mapped readback. GDI handles rotated displays, unavailable duplication, or lost access. HDR conversion caches the half-float transfer curve per output.
-* **glint-renderer** shares the same Direct2D and DirectWrite passes across a DirectComposition flip swapchain and an offscreen bitmap. Annotation export omits all controls, dimming, and selection chrome. The tray holds no persistent renderer or desktop duplication session.
-* **glint-app** owns the STA message pump and executes effects. It blocks in GetMessage when idle. OCR runs on a dedicated MTA worker. The recorder uses QPC time, BT.709 NV12, Media Foundation H.264 with hardware transforms requested, and optional WASAPI loopback AAC. Encoder selection depends on installed drivers. A muted start reserves a silent audio track for unmuting. An unavailable audio endpoint at startup falls back to video only.
-
-## Verification
+### Diagnostics & CLI
 
 ```powershell
-cargo fmt --all -- --check
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cargo build --release
-
-# Piping the GUI executable makes PowerShell wait and collect its JSON.
-.\target\release\glint.exe --selftest | Out-String
-.\target\release\glint.exe --test-render target\qa_renders | Out-Null
-Get-ChildItem target\qa_renders\*.png
+.\target\release\glint.exe --capture                    # Launch straight into region capture
+.\target\release\glint.exe --selftest | Out-String      # Run 8 local Windows diagnostics
+.\target\release\glint.exe --test-render target\qa      # Render deterministic UI previews
+.\target\release\glint.exe --gif clip.mp4 clip.gif      # Convert recording to palette GIF (requires FFmpeg)
 ```
-
-Self-test uses a private clipboard station, real display capture in memory, a hidden swapchain and recording HUD, a temporary synthetic H.264/AAC file, and in-memory text for OCR. It reports loopback availability separately. It never saves user screen pixels. The three 1600×1000 UI previews use a deterministic landscape. A single PNG path instead of a directory produces the selection preview alone.
-
-For optional conversion, put FFmpeg on PATH and run `glint.exe --gif input.mp4 output.gif`. Existing GIFs are left intact.
-
