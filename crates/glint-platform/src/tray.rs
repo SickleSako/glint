@@ -403,7 +403,9 @@ fn toast_window(text: &str, swatch: Option<Rgba8>, visible: bool) -> Result<()> 
             let _ = DestroyWindow(h);
             return Err(e.into());
         }
-        let _ = SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
+        // Intentionally do NOT set WDA_EXCLUDEFROMCAPTURE on the post-capture toast:
+        // NVIDIA ShadowPlay / Instant Replay treats any visible WDA_EXCLUDEFROMCAPTURE
+        // window as DRM-protected content and can silently pause or disable replay capture.
         if !visible {
             DestroyWindow(h)?;
             return Ok(());
